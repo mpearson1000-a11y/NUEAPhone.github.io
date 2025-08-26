@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Teacher Earnings Calculator: Board vs NUEA (Delta Focus)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-white text-gray-900">
+  <div id="root"></div>
+
+  <script type="module">
+    import React, { useMemo, useState } from 'https://esm.sh/react@18';
+    import { createRoot } from 'https://esm.sh/react-dom@18/client';
+
+    function parsePercents(input) {
+      if (!input) return [];
+      return input.split(/[ ,]+/).map((s)=>s.trim()).filter(Boolean).map((s)=>Number(s.replace(/%$/,''))).filter((n)=>!Number.isNaN(n));
+    }
+    function fillRates(list, years, fallback) {
+      const arr = list.slice(0, years);
+      while (arr.length < years) arr.push(fallback);
+      return arr;
+    }
+    function computeSeries(startSalary, rates) {
+      const rows = []; let base = startSalary;
+      for (let i=0;i<rates.length;i++){ base = base * (1 + rates[i]/100); rows.push({ yearIndex:i+1, salary: base }); }
+      return rows;
+    }
+    function formatMoney(n){ return n.toLocaleString(undefined,{style:'currency',currency:'USD',maximumFractionDigits:0}); }
+    function toCSV(rows){
+      const header=['Year','Board Salary','NUEA Salary','Delta (NUEA - Board)','Cumulative Delta'];
+      const lines=[header.join(',')];
+      rows.forEach((r)=>{ lines.push([r.year, r.board.toFixed(2), r.nuea.toFixed(2), (r.nuea-r.board).toFixed(2), r.cumDelta.toFixed(2)].join(',')); });
+      return lines.join('\\n');
+    }
+
+    function App(){
+      const [currentSalary,setCurrentSalary]=useState(70000);
+      const [years,setYears]=useState(30);
+      const [cpi,setCpi]=useState(3.0);
+      const [boardInput,setBoardInput]=useState('4.90, 4.94, 3.82, 3.66');
+      const [nueaInput,setNueaInput]=useState('6.09, 5.82, 5.46, 5.26');
+      const [deltaFocus,setDeltaFocus]=useState(true);
+
+      const { tableRows, summary } = useMemo(()=>{
+        const boardRates = fillRates(parsePercents(boardInput), years, cpi);
+        const nueaRates = fillRates(parsePercents(nueaInput), years, cpi);
+        const b = computeSeries(Number(currentSalary||0), boardRates);
+        const n = computeSeries(Number(currentSalary||0), nueaRates);
+        const rows=[]; let cumDelta=0;
+        for(let i=0;i<years;i++){ const bs=b[i]?.salary??0; const ns=n[i]?.salary??0; const d=ns-bs; cumDelta+=d; rows.push({year:i+1, board:bs, nuea:ns, delta:d, cumDelta}); }
+        const totalBoard = b.reduce((a,r)=>a+r.salary,0);
+        const totalNuea = n.reduce((a,r)=>a+r.salary,0);
+        return { tableRows:rows, summary:{ endBaseBoard:b.at(-1)?.salary??0, endBaseNuea:n.at(-1)?.salary??0, cumBoard:totalBoard, cumNuea:totalNuea, cumDelta: totalNuea - totalBoard } };
+      },[currentSalary,years,cpi,boardInput,nueaInput]);
+
+      const downloadCSV=()=>{
+        const csv=toCSV(tableRows);
+        const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a'); a.href=url; a.download='teacher_earnings_comparison.csv'; a.click(); URL.revokeObjectURL(url);
+      };
+
+      const dim = deltaFocus ? 'opacity-40' : '';
+      const deltaClass = (v) => v>=0 ? 'text-green-700 bg-green-50' : 'text-red-700 bg-red-50';
+
+      return (
+        React.createElement('div',{className:'mx-auto max-w-6xl p-6 space-y-6'},
+          React.createElement('header',{className:'space-y-1'},
+            React.createElement('h1',{className:'text-2xl font-bold'},'Teacher Earnings Calculator: Board vs NUEA'),
+            React.createElement('p',{className:'text-sm text-gray-600'},'Enter your current salary and raise percentages; remaining years fill with CPI.')
+          ),
+          React.createElement('section',{className:'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end'},
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'Current Base Salary ($)'),
+              React.createElement('input',{type:'number',className:'w-full rounded-lg border px-3 py-2',value:currentSalary,min:0,onChange:(e)=>setCurrentSalary(Number(e.target.value))})
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'Years to Retirement'),
+              React.createElement('input',{type:'number',className:'w-full rounded-lg border px-3 py-2',value:years,min:1,max:60,onChange:(e)=>setYears(Math.max(1,Number(e.target.value)))})
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'CPI / Fallback %'),
+              React.createElement('input',{type:'number',step:'0.01',className:'w-full rounded-lg border px-3 py-2',value:cpi,onChange:(e)=>setCpi(Number(e.target.value))})
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'Delta Focus'),
+              React.createElement('label',{className:'inline-flex items-center gap-2 text-sm'}, 
+                React.createElement('input',{type:'checkbox',checked:deltaFocus,onChange:(e)=>setDeltaFocus(e.target.checked)}),
+                'Highlight Δ & dim other columns'
+              )
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm flex items-end'},
+              React.createElement('button',{className:'w-full rounded-lg border px-3 py-2 bg-gray-50 hover:bg-gray-100',onClick:downloadCSV},'Download CSV')
+            )
+          ),
+
+          React.createElement('section',{className:'grid grid-cols-1 md:grid-cols-2 gap-4'},
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'Board Offer: annual raise % list'),
+              React.createElement('input',{className:'w-full rounded-lg border px-3 py-2 font-mono',value:boardInput,onChange:(e)=>setBoardInput(e.target.value),placeholder:'e.g., 4.9, 4.94, 3.82, 3.66'}),
+              React.createElement('p',{className:'text-xs text-gray-500 mt-1'},'Type in different values to see dollar impact of different percents; Separate with commas or spaces; omit % signs.')
+            ),
+            React.createElement('div',{className:'p-4 rounded-2xl border shadow-sm'},
+              React.createElement('label',{className:'block text-sm font-medium mb-1'},'NUEA Offer: annual raise % list'),
+              React.createElement('input',{className:'w-full rounded-lg border px-3 py-2 font-mono',value:nueaInput,onChange:(e)=>setNueaInput(e.target.value),placeholder:'e.g., 6.09, 5.82, 5.46, 5.26'}),
+              React.createElement('p',{className:'text-xs text-gray-500 mt-1'},'Any extra years ignored beyond the “Years to Retirement.”')
+            )
+          ),
+
+          // Sticky delta banner
+          React.createElement('section',{className:'sticky top-0 z-10'},
+            React.createElement('div',{className:`rounded-2xl border shadow-sm p-4 ${summary.cumDelta>=0?'bg-green-50 border-green-200':'bg-red-50 border-red-200'}`},
+              React.createElement('div',{className:'text-sm text-gray-700'},'Cumulative Δ (NUEA − Board) This is how much more you will make with the NUEA offer based on your years to retirement for this contract negotiation.'),
+              React.createElement('div',{className:`text-4xl font-extrabold ${summary.cumDelta>=0?'text-green-700':'text-red-700'}`},formatMoney(summary.cumDelta||0))
+            )
+          ),
+
+          React.createElement('section',{className:'overflow-auto rounded-2xl border'},
+            React.createElement('table',{className:'min-w-full text-sm'},
+              React.createElement('thead',{className:'bg-gray-50'},
+                React.createElement('tr',null,
+                  React.createElement('th',{className:'px-3 py-2 text-left font-semibold'},'Year'),
+                  React.createElement('th',{className:`px-3 py-2 text-right font-semibold ${dim}`},'Board Salary'),
+                  React.createElement('th',{className:`px-3 py-2 text-right font-semibold ${dim}`},'NUEA Salary'),
+                  React.createElement('th',{className:'px-3 py-2 text-right font-semibold'},'Δ (NUEA − Board)'),
+                  React.createElement('th',{className:'px-3 py-2 text-right font-semibold'},'Cumulative Δ')
+                )
+              ),
+              React.createElement('tbody',null,
+                tableRows.map((r)=>{
+                  const signPos = r.delta>=0;
+                  return React.createElement('tr',{key:r.year,className:'odd:bg-white even:bg-gray-50'},
+                    React.createElement('td',{className:'px-3 py-2'},r.year),
+                    React.createElement('td',{className:`px-3 py-2 text-right ${dim}`},formatMoney(r.board)),
+                    React.createElement('td',{className:`px-3 py-2 text-right ${dim}`},formatMoney(r.nuea)),
+                    React.createElement('td',{className:'px-3 py-2 text-right'}, 
+                      React.createElement('span',{className:`inline-block px-2 py-1 rounded-md font-semibold ${deltaClass(r.delta)}`},formatMoney(r.delta))
+                    ),
+                    React.createElement('td',{className:'px-3 py-2 text-right font-medium'},formatMoney(r.cumDelta))
+                  );
+                })
+              )
+            )
+          ),
+          React.createElement('footer',{className:'text-xs text-gray-500'},
+            React.createElement('p',null,'Tip: Paste any length of raises; missing years fill with your CPI. Toggle “Delta Focus” to spotlight the differences.')
+          )
+        )
+      );
+    }
+
+    const root = createRoot(document.getElementById('root'));
+    root.render(React.createElement(App));
+  </script>
+</body>
+</html>
